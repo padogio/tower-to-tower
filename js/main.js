@@ -26,7 +26,7 @@ const Cam = {
     const s = CALM ? 0 : this.shake * this.shake * .035, n = uTime.value * 38;
     camera.position.copy(this.src).addScaledVector(this.dir, -this.dist);
     camera.rotation.set(clamp(m.pitch + this.rec, -1.5, 1.5) + Math.sin(n) * s, m.yaw + Math.sin(n * 1.31 + 2) * s, Math.sin(n * .83 + 4) * s);
-    this.lens(this.base() * lerp(1, m.weapon === 2 ? .88 : .74, a));
+    this.lens(this.base() * lerp(1, m.weapon === 2 ? .88 : .74, a) * (1 + (CALM ? 0 : .07) * m.runT));
     const f = smooth(.5, 1.15, this.dist); m.fig.u.fade.value = f; m.fig.gun.visible = f > .35; if (m.fig.scarf) m.fig.scarf.mesh.visible = f > .35 && m.alive; camera.updateMatrixWorld();
   },
   // after an elimination, go and look at who won the round
@@ -79,63 +79,78 @@ addEventListener('blur', () => { letGo(); if (Game.running()) Game.pause(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && Game.running()) Game.pause(); });
 
 /* ---------- the player ---------- */
+const EDIT_TIP = { wall: 'Drag over the tiles to cut away', floor: 'Drag over the tiles to cut away', ramp: 'Drag across the tiles: the ramp follows', cone: 'Pick the corners to raise' };
 const Player = {
-  cd: 0, wh: 0, whT: 0,
+  cd: 0, wh: 0, whT: 0, told: {},
   get live() { return Game.state === 'play' && !Game.paused && Game.me.alive; },
   look(dx, dy) { const m = Game.me; if (!m.alive) return; const k = .0021 * SET.sens * lerp(1, SET.ads, m.adsT); m.yaw = wrapA(m.yaw - dx * k); m.pitch = clamp(m.pitch - dy * k * (SET.invert ? -1 : 1), -1.42, 1.35); },
   cmd(dt) {
     const m = Game.me, c = m.cmd, f = held('fwd') - held('back'), r = held('right') - held('left'), l = Math.hypot(f, r) || 1, s = Math.sin(m.yaw), q = Math.cos(m.yaw);
     if (Input.noLock && !Input.lock) { const u = Input.x / innerWidth * 2 - 1, w = Input.y / innerHeight * 2 - 1, e = (t, a) => Math.sign(t) * smooth(a, 1, Math.abs(t)); this.look(e(u, .72) * 1100 * dt, e(w, .78) * 600 * dt); } // free cursor: turn at the screen edges
-    c.x = (-s * f + q * r) / l; c.z = (-q * f - s * r) / l; c.jump = held('jump') || Input.tapJump; c.crouch = held('crouch'); if (m.sinceFire === 0) Input.tapFire = 0; // a quick click counts as a shot even if the weapon isn't ready yet
+    c.x = (-s * f + q * r) / l; c.z = (-q * f - s * r) / l; c.jump = held('jump') || Input.tapJump; c.sprint = held('sprint'); c.crouch = held('crouch'); if (m.sinceFire === 0) Input.tapFire = 0; // a quick click counts as a shot even if the weapon isn't ready yet
     c.fire = Input.fire || Input.tapFire > 0; c.ads = Input.ads; Input.tapFire = Math.max(0, Input.tapFire - dt); Input.tapJump = false;
     this.cd -= dt; this.whT -= dt; if (this.whT < -.2) this.wh = 0;
-    if (m.edit) this.paint(); else if (m.build && (Input.fire || (SET.quick && held(m.build)))) this.place();
+    if (m.edit) this.paint(); else if (m.build && this.holding) this.place();
   },
+  get holding() { return Input.fire || (SET.quick && held(Game.me.build)); },
   key(code) {
     const act = Object.keys(SET.keys).find(a => SET.keys[a] === code), m = Game.me; if (act === 'jump') Input.tapJump = true; if (!act || !this.live) return;
     if (act[0] === 'w' && act.length === 2) { this.leaveEdit(); if (m.build || m.weapon !== +act[1]) Sfx.ui('click', .5); m.select(+act[1]); }
-    else if (BUILD_NAMES[act]) { this.leaveEdit(); m.build = act; m.flick = Math.max(m.flick, .4); if (SET.quick) this.place(true); }
+    else if (BUILD_NAMES[act]) { this.leaveEdit(); if (m.build !== act) Game.rot = 0; m.build = act; m.flick = Math.max(m.flick, .4); if (SET.quick) this.place(true); }
     else if (act === 'edit') { if (m.edit) this.confirm(); else this.edit(); }
     else if (act === 'reload') { if (m.build === 'ramp') { Game.rot = (Game.rot + 1) % 4; Sfx.ui('tile'); } else if (!m.build && !m.edit) startReload(m); }
   },
   wheel(d) { const m = Game.me; if (!this.live || this.whT > 0) return; this.wh += d; if (Math.abs(this.wh) < 30) return; const s = Math.sign(this.wh); this.wh = 0; this.whT = .11; this.leaveEdit(); m.select(m.build ? m.weapon : (m.weapon + s + 4) % 4); Sfx.ui('click', .5); },
   click() { if (!this.live) return; const m = Game.me; if (m.edit) { m.edit.mode = -1; this.paint(); } else if (m.build) { this.cd = 0; this.place(true); } },
-  release() { const m = Game.me; if (m.edit && m.edit.mode >= 0) { m.edit.mode = -2; if (SET.release && m.edit.sel !== m.edit.p.mask) this.confirm(); } },
-  alt() { const m = Game.me; if (!this.live) return; if (m.edit) { m.edit.sel = 0; this.confirm(); Input.ads = false; } else if (m.build) { m.select(m.weapon); Input.ads = false; } },
-  place(click) {
-    const m = Game.me; if (!this.live || (this.cd > 0 && !click)) return; const s = aimSlot(m, m.build, Game.rot, !click);
-    if (Build.place(m, s)) { m.flick = 1; m.stats.built++; this.cd = .075; return; }
-    if (!click) return; if (m.mats <= 0 && !m.free) UI.tip('Out of pieces: hit builds with the hammer to get more'); else if (!Build.supported(s)) UI.tip('Nothing to hold it up here'); else return; Sfx.ui('no');
+  release() { const e = Game.me.edit; if (!e || e.mode < 0) return; e.mode = -2; if (!SET.release) return; if (this.change(e)) this.confirm(); else if (e.p.k === 'ramp') { e.path.length = 0; e.sel = 0; } },
+  alt() { // right click: puts an edited piece back as it was, or puts the pieces away
+    const m = Game.me, e = m.edit; if (!this.live) return; if (e) { this.leaveEdit(); if (!e.p.dead && (e.p.mask || e.p.dir !== e.p.dir0)) Build.edit(e.p, 0, e.p.dir0); m.flick = 1; m.build = e.back; Input.ads = false; } else if (m.build) { m.select(m.weapon); Input.ads = false; }
   },
-  edit() { // your nearest piece under the crosshair, even where tiles are already missing
-    const m = Game.me, o = Cam.src, d = Cam.dir; let best = 8.5, p = null; for (const q of Build.list) if (q.team === m.team && Build.hit(q, o.x, o.y, o.z, d.x, d.y, d.z, best)) { best = HIT.t; p = q; }
+  place(click) {
+    const m = Game.me; if (!this.live || (this.cd > 0 && !click)) return; const s = aimSlot(m, m.build, Game.rot, !click), p = Build.place(m, s);
+    if (p) { const q = m.put; m.put = { p, two: !!q && q.p.k !== p.k && q.p.i === p.i && q.p.j === p.j && q.p.L === p.L, x: m.pos.x, z: m.pos.z, yaw: m.yaw, pitch: m.pitch }; m.flick = 1; m.stats.built++; this.cd = .05; Preview.placed(p); } else if (click && s && !Build.supported(s)) { UI.tip('Nothing to hold it up here'); Sfx.ui('no'); }
+  },
+  edit() { // your nearest piece under the crosshair, even where it has holes
+    const m = Game.me, o = Cam.src, d = Cam.dir; let best = 8.5, p = null; for (const q of Build.list) if (q.team === m.team && Build.hit(q, o.x, o.y, o.z, d.x, d.y, d.z, best, true)) { best = HIT.t; p = q; }
     if (!p) { UI.tip('Aim at one of your own pieces up close to edit it'); Sfx.ui('no'); return; }
-    m.build = null; m.edit = { p, sel: p.mask, hover: -1, mode: -2 }; m.flick = 1; Sfx.ui('edit'); if (Input.fire) m.edit.mode = -1;
+    m.edit = { p, sel: p.k === 'ramp' ? 0 : p.mask, path: [], hover: -1, mode: -2, back: m.build }; m.build = null; m.flick = 1; Sfx.ui('edit'); if (Input.fire) m.edit.mode = -1;
+    if ((this.told[p.k] = (this.told[p.k] || 0) + 1) < 3) UI.tip(EDIT_TIP[p.k], 2.2); // the first couple of times
   },
   paint() {
     const e = Game.me.edit, o = Cam.src, d = Cam.dir; if (e.p.dead || Game.me.pos.distanceTo(_cp.set(e.p.x, e.p.y + 1, e.p.z)) > 11) { this.leaveEdit(); return; }
-    e.hover = Build.hit(e.p, o.x, o.y, o.z, d.x, d.y, d.z, 40) ? HIT.tile : -1; if (e.hover < 0 || !Input.fire || e.mode === -2) return;
+    e.hover = Build.hit(e.p, o.x, o.y, o.z, d.x, d.y, d.z, 40, true) ? HIT.tile : -1; if (e.hover < 0 || !Input.fire || e.mode === -2) return;
+    if (e.p.k === 'ramp') { // the ramp follows the path you drag; going back over it undoes it
+      const l = e.path; if (e.mode === -1) { l.length = 0; e.mode = 1; } const i = l.indexOf(e.hover); if (i >= 0 && i === l.length - 1) return; if (i < 0) l.push(e.hover); else l.length = i + 1; e.sel = l.reduce((a, t) => a | 1 << t, 0); Sfx.ui('tile'); return;
+    }
     const b = 1 << e.hover; if (e.mode === -1) e.mode = e.sel & b ? 0 : 1; const n = e.mode ? e.sel | b : e.sel & ~b; if (n !== e.sel) { e.sel = n; Sfx.ui('tile'); }
   },
-  confirm() { const m = Game.me, e = m.edit; m.edit = null; m.swap = .1; if (e && !e.p.dead && e.sel !== e.p.mask) { Build.edit(e.p, e.sel); m.flick = 1; } Preview.tiles(null); },
+  change(e) { // what confirming would do: the new shape (and direction, for ramps), or null if nothing changes
+    if (e.p.k !== 'ramp') return e.sel === e.p.mask ? null : [e.sel]; const f = rampForm(e.p, e.path); return f && (f.form !== e.p.mask || f.dir !== e.p.dir) ? [f.form, f.dir] : null;
+  },
+  confirm() {
+    const m = Game.me, e = m.edit, c = !e.p.dead && this.change(e); if (c && e.p.k !== 'ramp' && e.sel === FULL(e.p.k)) { e.sel = e.p.mask; UI.tip(e.p.k === 'cone' ? 'At least one corner has to stay down' : 'At least one tile has to stay'); Sfx.ui('no'); return; }
+    this.leaveEdit(); m.build = e.back; m.swap = .1; if (c) { Build.edit(e.p, ...c); m.flick = 1; } // back to whatever you were holding
+  },
   leaveEdit() { if (Game.me.edit) { Game.me.edit = null; Preview.tiles(null); } },
   marks() { // piece preview, and a warning if something covers the barrel
-    const m = Game.me, on = this.live; if (on && m.build) { const s = aimSlot(m, m.build, Game.rot); Preview.show(Build.map.has(slotKey(s)) ? null : s, Build.can(m, s)); } else Preview.show(null);
-    if (on && m.edit) Preview.tiles(m.edit.p, m.edit.sel, m.edit.hover); else Preview.tiles(null);
-    Game.aimAt = ''; if (!on || m.build || m.edit) return;
-    const h = castAll(Cam.src, Cam.dir, 160, m); if (h.actor) Game.aimAt = 'foe'; if (WEAPONS[m.weapon].melee) return;
+    const m = Game.me, on = this.live, ed = on ? m.edit : null; Game.look = null;
+    if (on && m.build) { const s = aimSlot(m, m.build, Game.rot, this.holding), mine = s && (s.k === 'cone' || s.k === 'ramp') && Math.floor(m.pos.x / CELL) === s.i && Math.floor(m.pos.z / CELL) === s.j && Math.abs(s.L * LVL - m.pos.y) < 1.5; Preview.show(s && !Build.map.has(slotKey(s)) ? s : null, Build.can(s), mine); }
+    else if (ed && (ed.p.k === 'ramp' || ed.p.k === 'cone')) { const { k, i, j, L, dir } = ed.p, f = k === 'cone' ? { form: ed.sel, dir } : rampForm(ed.p, ed.path) || { form: ed.p.mask, dir }; Preview.show({ k, i, j, L, dir: f.dir, mask: f.form }, true); } else Preview.show(null);
+    if (ed) Preview.tiles(ed.p, ed.sel, ed.hover); else Preview.tiles(null);
+    Game.aimAt = ''; if (!on || ed) return;
+    const h = castAll(Cam.src, Cam.dir, 160, m); if (h.piece && h.t < 8) Game.look = h.piece; if (m.build) return; if (h.actor) Game.aimAt = 'foe'; if (WEAPONS[m.weapon].melee) return;
     _cq.copy(Cam.src).addScaledVector(Cam.dir, h.t); const e = m.eye(_cp), v = _cb.copy(_cq).sub(e), l = v.length(); v.multiplyScalar(1 / l); const n = castAll(e, v, l, m); if (n.kind && !n.actor && n.t < l - .4) Game.aimAt = 'block';
   }
 };
 
 /* ---------- match ---------- */
-const NOTE = { p: { team: 'p', free: true, mats: 9 }, b: { team: 'b', free: true, mats: 9 } };
+const NOTE = { p: { team: 'p' }, b: { team: 'b' } };
 const Game = {
-  state: 'menu', paused: false, mode: 'duello', score: { me: 0, bot: 0 }, round: 1, clock: 0, tm: 0, slow: 0, rot: 0, aimAt: '', back: 0, me: null, bot: null,
+  state: 'menu', paused: false, mode: 'duello', score: { me: 0, bot: 0 }, round: 1, clock: 0, tm: 0, slow: 0, rot: 0, aimAt: '', look: null, back: 0, me: null, bot: null,
   running() { return !this.paused && (this.state === 'count' || this.state === 'play' || this.state === 'after'); },
   start() {
     const d = this.mode = SET.mode, m = this.me; this.score = { me: 0, bot: 0 }; this.round = 1; this.clock = 0;
-    m.stats = { shots: 0, hits: 0, dmg: 0, built: 0, heads: 0 }; m.free = d !== 'duello'; this.newRound();
+    m.stats = { shots: 0, hits: 0, dmg: 0, built: 0, heads: 0 }; this.newRound();
   },
   newRound() {
     const train = this.mode !== 'duello', m = this.me, b = this.bot; Build.clear(); FX.clear(); this.rot = 0; this.back = 0; this.slow = 0;
@@ -155,12 +170,12 @@ const Game = {
   menu() { this.state = 'menu'; this.paused = false; $('hud').hidden = true; Shot.set(''); UI.view('main'); },
 
   sim(dt) { // one game step, without drawing
-    const m = this.me, b = this.bot, stop = a => Object.assign(a.cmd, { x: 0, z: 0, jump: false, crouch: false, fire: false, ads: false });
-    if (this.state === 'count') { stop(m); stop(b); const k = Math.ceil(this.tm); this.tm -= dt; if (this.tm <= 0) { this.state = 'play'; if (this.mode === 'duello') { UI.banner('Build!', '', .9, 'via'); Sfx.ui('go'); Sfx.ui('bell', .5); } else UI.banner('Training', 'Unlimited pieces, try ramps and edits', 2.4); } else if (Math.ceil(this.tm) !== k) { UI.banner(String(Math.ceil(this.tm)), 'Round ' + this.round, .95, 'n'); Sfx.ui('beep'); } }
+    const m = this.me, b = this.bot;
+    if (this.state === 'count') { m.still(); b.still(); const k = Math.ceil(this.tm); this.tm -= dt; if (this.tm <= 0) { this.state = 'play'; if (this.mode === 'duello') { UI.banner('Build!', '', .9, 'via'); Sfx.ui('go'); Sfx.ui('bell', .5); } else UI.banner('Training', 'Nobody shoots back: try ramps and edits', 2.4); } else if (Math.ceil(this.tm) !== k) { UI.banner(String(Math.ceil(this.tm)), 'Round ' + this.round, .95, 'n'); Sfx.ui('beep'); } }
     else {
       if (this.state === 'play') this.clock += dt; else { this.tm -= dt; if (this.tm <= 0) { if (Math.max(this.score.me, this.score.bot) >= SET.goal) return this.finish(); this.round++; return this.newRound(); } }
       if (m.alive) { Cam.aim(m); if (m.brain) m.brain.update(dt); else Player.cmd(dt); }
-      if (b.alive) { if (m.alive) b.brain.update(dt); else stop(b); }
+      if (b.alive) { if (m.alive) b.brain.update(dt); else b.still(); }
       if (this.back > 0) { this.back -= dt; if (this.back <= 0) { const p = m.pos, s = p.z > 0 ? -1 : 1; b.spawn(clamp(p.x + rnd(-6, 6), -30, 30), clamp(p.z + s * 14, -30, 30), 0); FX.dust(b.pos, 8); } }
     }
     m.update(dt); b.update(dt); Build.update(dt); m.draw(dt); b.draw(dt); FX.update(dt);
@@ -178,17 +193,17 @@ const Shot = {
   who: '', t: 0,
   set(who) {
     this.who = who; const m = Game.me, b = Game.bot; Build.clear(); FX.clear(); Preview.show(null); Preview.tiles(null); comp.uniforms.hurt.value = comp.uniforms.low.value = comp.uniforms.grey.value = 0;
-    m.spawn(who === 'bot' ? -30 : -.95, 16.2, Math.PI - .32); b.spawn(who === 'me' ? 30 : who === 'bot' ? .1 : 1.1, 15.7, Math.PI + .36); if (who === 'me') { m.pos.x = .1; m.yaw = Math.PI - .15; } b.weapon = 2; m.fig.u.fade.value = 1; m.fig.gun.visible = true;
+    m.spawn(who === 'bot' ? -30 : -.95, 16.2, Math.PI + .12); b.spawn(who === 'me' ? 30 : who === 'bot' ? .1 : 1.1, 15.7, who ? Math.PI + .36 : Math.PI - .06); if (who === 'me') { m.pos.x = .1; m.yaw = Math.PI - .15; } b.weapon = 2; m.fig.u.fade.value = 1; m.fig.gun.visible = true;
     const P = (t, s) => Build.place(NOTE[t], s), W = (t, ax, i, j, L) => P(t, { k: 'wall', ax, i, j, L });
     if (who !== 'bot') { W('p', 'z', -2, 1, 0); W('p', 'x', -2, 0, 0); P('p', { k: 'ramp', i: -2, j: 0, L: 0, dir: 2 }); W('p', 'z', -2, 1, 1); P('p', { k: 'floor', i: -2, j: 0, L: 1 }); W('p', 'x', -2, 0, 1); P('p', { k: 'cone', i: -2, j: 0, L: 2 }); const q = Build.get({ k: 'wall', ax: 'z', i: -2, j: 1, L: 1 }); if (q) Build.edit(q, 16); }
     if (who !== 'me') { W('b', 'z', 1, 0, 0); W('b', 'x', 2, -1, 0); P('b', { k: 'floor', i: 1, j: -1, L: 1 }); W('b', 'z', 1, 0, 1); P('b', { k: 'ramp', i: 1, j: -1, L: 1, dir: 0 }); W('b', 'z', 1, 0, 2); P('b', { k: 'floor', i: 1, j: -1, L: 2 }); P('b', { k: 'cone', i: 1, j: -1, L: 3 }); const q = Build.get({ k: 'wall', ax: 'z', i: 1, j: 0, L: 1 }); if (q) Build.edit(q, 1 << 3 | 1 << 5); }
     for (const p of Build.list) { p.grow = 0; p.hp = p.max; p.age = 1; p.mesh.scale.setScalar(1); }
   },
   frame(dt) {
-    this.t += dt; const m = Game.me, b = Game.bot; m.sinceFire = b.sinceFire = 0; if (this.who === 'me') m.cmd.jump = Math.sin(this.t * 2.2) > .96; m.update(dt); b.update(dt); Build.update(dt); m.draw(dt); b.draw(dt); FX.update(dt);
+    this.t += dt; const m = Game.me, b = Game.bot; m.sinceFire = b.sinceFire = this.who ? 0 : 9; /* at ease while you choose */ if (this.who === 'me') m.cmd.jump = Math.sin(this.t * 2.2) > .96; m.update(dt); b.update(dt); Build.update(dt); m.draw(dt); b.draw(dt); FX.update(dt);
     const e = $('tower').getBoundingClientRect(), wide = innerWidth > 640, sh = wide ? (e.right) / 2 : 0, u = CALM ? 0 : (Input.x / innerWidth - .5) * .35, w = CALM ? 0 : Math.sin(this.t * .3) * .12;
-    camera.position.set(.1 + u + w, 1.12, 21.4); camera.rotation.set(.055, u * .06, 0); const f = clamp(38 * Math.max(1, .95 / ((innerWidth - sh * 2) / innerHeight)), 38, 72); if (camera.fov !== f) camera.fov = f;
-    camera.setViewOffset(innerWidth, innerHeight, -sh, wide ? 0 : innerHeight * .2, innerWidth, innerHeight);
+    camera.position.set(.1 + u + w, 1.12, 21.4); camera.rotation.set(this.who ? .055 : .036, u * .06, 0); const f = clamp(38 * Math.max(1, .95 / ((innerWidth - sh * 2) / innerHeight)), 38, 72); if (camera.fov !== f) camera.fov = f;
+    camera.setViewOffset(innerWidth, innerHeight, -sh, wide ? 0 : innerHeight * .2, innerWidth, innerHeight); camera.updateMatrixWorld(); UI.plates();
   }
 };
 
@@ -197,7 +212,7 @@ Build.onPlace = p => { FX.place(p); if (Game.running()) Sfx.at('place', p); };
 Build.onBreak = (p, soft) => { FX.crash(p, soft); Sfx.at('crash', p, soft ? .55 : 1); };
 Build.onEdit = p => { if (Game.running()) Sfx.at('edit', p); };
 
-Game.me = new Actor('p', 'mason', 'Mason'); Game.bot = new Actor('b', 'bot', 'VOLT-7'); Build.actors = [Game.me, Game.bot];
+Game.me = new Actor('p', SET.me); Game.bot = new Actor('b', SET.foe); Build.actors = [Game.me, Game.bot];
 Object.assign(Game.me, { aimFrom: o => o.copy(Cam.src), aimDir: o => o.copy(Cam.dir), muzzleSafe: o => Game.me.eye(o), recoil: r => { Cam.rec += r * .8; Game.me.pitch = clamp(Game.me.pitch + r * .35, -1.42, 1.35); Cam.shake = Math.min(1, Cam.shake + r * 6); } });
 
 const press = (id, f) => $(id).addEventListener('click', () => { Sfx.init(); Sfx.ui('click'); f(); });
@@ -216,6 +231,7 @@ function boot(d) {
   setupTargets(); $('go').disabled = false; $('go').textContent = 'Play'; Game.menu();
   if (d && d.m) { const q = d.m; SET.mode = q.mode; Game.start(); Game.score = q.score; Game.round = q.round; Game.clock = q.clock; Object.assign(Game.me.stats, q.stats); UI.score(); Game.pause(); }
   loop();
+  const rest = Object.keys(CAST), idle = window.requestIdleCallback || (f => setTimeout(f, 200)), next = () => { const k = rest.shift(); if (k) { dress(k); idle(next); } }; idle(next); // the other characters get dressed while the menu is idle
 }
 const HOT = window.claude && window.claude.hot;
 if (HOT && HOT.snapshot) HOT.snapshot(() => ['count', 'play', 'after'].includes(Game.state) ? { m: { mode: Game.mode, score: Game.score, round: Game.round, clock: Game.clock, stats: Game.me.stats } } : {});

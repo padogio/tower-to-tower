@@ -31,7 +31,8 @@ const UI = (() => {
     const m = Game.me, f = Game.bot, w = WEAPONS[m.weapon], bl = m.build || (m.edit && 'edit');
     if (cache.live !== m.alive) { cache.live = m.alive; $('hud').classList.toggle('dead', !m.alive); }
     set('tSh', Math.ceil(m.sh)); set('tHp', Math.ceil(m.hp)); css('bSh', 'width', m.sh + '%'); css('bHp', 'width', m.hp + '%');
-    set('mats', m.free ? '∞' : m.mats);
+    const en = m.energy < 99.5; if (cache.en !== en) { cache.en = en; $('en').classList.toggle('on', en); } if (en) css('bEn', 'width', m.energy.toFixed(1) + '%');
+    const q = Game.look; if (cache.pz !== !!q) { cache.pz = !!q; $('pz').className = q ? 'on' : ''; } if (q) { css('bPz', 'width', (q.hp / q.max * 100).toFixed(1) + '%'); set('tPz', Math.ceil(q.hp)); }
     for (let k = 0; k < 4; k++) { const on = !bl && m.weapon === k; if (cache['s' + k] !== on) { cache['s' + k] = on; $('s' + k).classList.toggle('on', on); } }
     for (const k in BUILD_NAMES) { const on = m.build === k; if (cache['b' + k] !== on) { cache['b' + k] = on; $('b_' + k).classList.toggle('on', on); } }
     set('ammo', w.melee ? '' : m.reload > 0 && !w.shells ? '…' : m.ammo[m.weapon]); set('mag', w.melee ? '' : '/ ' + w.mag);
@@ -50,12 +51,26 @@ const UI = (() => {
   function view(n) { document.querySelectorAll('#menu [data-view]').forEach(e => { e.hidden = e.dataset.view !== n; }); $('menu').hidden = false; $('menu').dataset.on = n; $('panel').scrollTop = 0; }
   function hideMenu() { $('menu').hidden = true; }
   const seg = (id, key, after) => { const e = $(id), paint = () => e.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v) === String(SET[key]))); e.addEventListener('click', q => { const b = q.target.closest('button'); if (!b) return; SET[key] = typeof SET[key] === 'number' ? +b.dataset.v : b.dataset.v; paint(); saveSettings(); Sfx.init(); Sfx.ui('click'); if (after) after(); }); paint(); };
-  const modeRows = () => { const d = SET.mode === 'duello'; $('rowDiff').hidden = $('rowGoal').hidden = !d; $('modeNote').textContent = d ? 'Eliminate VOLT-7 to win the round. Builds are cleared between rounds.' : 'Unlimited pieces and a target that never shoots back. Good for learning ramps and edits.'; };
+  const modeRows = () => { const d = SET.mode === 'duello'; $('rowDiff').hidden = $('rowGoal').hidden = !d; $('modeNote').textContent = d ? `Eliminate ${CAST[SET.foe].name} to win the round. Builds are cleared between rounds.` : 'A target that never shoots back. Good for learning ramps and edits.'; };
   seg('segMode', 'mode', modeRows); seg('segDiff', 'diff'); seg('segGoal', 'goal'); seg('segQ', 'quality', () => { GFX.scale = 1; setupTargets(); }); modeRows();
+  /* ----- characters ----- */
+  const PL = [['whoMe', 'me', 'hMe'], ['whoBot', 'foe', 'hBot']];
+  function names() { for (const [id, k, h] of PL) { const e = $(id); e.querySelector('strong').textContent = $(h).textContent = CAST[SET[k]].name; e.querySelector('span').innerHTML = Object.keys(CAST).map(c => `<i class="${c === SET[k] ? 'on' : ''}"></i>`).join(''); } modeRows(); }
+  $('cast').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const k = b.dataset.w, K = Object.keys(CAST), a = k === 'me' ? Game.me : Game.bot; SET[k] = K[(K.indexOf(SET[k]) + +b.dataset.s + K.length) % K.length]; a.wear(SET[k]); FX.dust(a.pos, 9); saveSettings(); names(); Sfx.init(); Sfx.ui('click'); });
+  function plates() { // the plates follow the fighters' feet, without covering the panel or each other
+    if ($('menu').hidden || $('menu').dataset.on !== 'main') return;
+    const t = $('tower').getBoundingClientRect(), wide = innerWidth > 640, [a, b] = PL.map(([id], n) => { const e = $(id), p = (n ? Game.bot : Game.me).pos, s = toScreen(v2.set(p.x, 0, p.z)) || [innerWidth / 2, innerHeight]; return { e, x: s[0], y: s[1] + 18, w: e.offsetWidth, h: e.offsetHeight }; });
+    const d = (a.w + b.w) / 2 + 10, lo = (wide ? t.right + 12 : 6) + a.w / 2, hi = innerWidth - 6 - b.w / 2, mid = (a.x + b.x) / 2, half = Math.max(d, b.x - a.x) / 2;
+    a.x = Math.max(lo, Math.min(mid - half, hi - d)); b.x = Math.min(hi, Math.max(mid + half, a.x + d));
+    a.y = b.y = wide ? Math.min(innerHeight - a.h - 12, Math.max(a.y, b.y)) : 20;
+    if (hi - lo < d) { a.x = b.x = (lo - a.w / 2 + hi + b.w / 2) / 2; a.y -= a.h + 18; } // no room side by side: one above the other
+    for (const q of [a, b]) css(q.e.id, 'transform', `translate(${(q.x - q.w / 2).toFixed(1)}px,${q.y.toFixed(1)}px)`);
+  }
+  names();
   const range = (id, key, f, after) => { const e = $(id), o = $(id + 'V'), p = () => { o.textContent = f(SET[key]); }; e.value = SET[key]; p(); e.addEventListener('input', () => { SET[key] = +e.value; p(); saveSettings(); if (after) after(); }); };
   range('rSens', 'sens', x => x.toFixed(2)); range('rAds', 'ads', x => x.toFixed(2)); range('rFov', 'fov', x => x + '°'); range('rVol', 'vol', x => Math.round(x * 100) + '%', () => Sfx.volume());
   for (const [id, k] of [['cInv', 'invert'], ['cRel', 'release'], ['cQuick', 'quick']]) { $(id).checked = SET[k]; $(id).addEventListener('change', e => { SET[k] = e.target.checked; saveSettings(); }); }
-  function keysUI() { $('keys').innerHTML = Object.entries(ACTIONS).map(([a, [n]]) => `<div><span>${n}</span><button type="button" id="key_${a}" data-a="${a}">${keyLabel(SET.keys[a])}</button></div>`).join(''); $('keysMini').innerHTML = [['fwd', 'left', 'back', 'right'], ['jump'], ['wall', 'ramp', 'floor', 'cone'], ['edit'], ['reload'], ['w0', 'w1', 'w2', 'w3']].map((g, i) => `<li><span>${g.map(a => `<kbd>${keyLabel(SET.keys[a])}</kbd>`).join('')}</span>${['move', 'jump', 'wall, ramp, floor, roof', 'open doors and windows', 'reload or rotate the ramp', 'hammer and guns'][i]}</li>`).join('') + '<li><span><kbd>Click</kbd><kbd>Right click</kbd></span>shoot or build, aim</li>'; labels(); }
+  function keysUI() { $('keys').innerHTML = Object.entries(ACTIONS).map(([a, [n]]) => `<div><span>${n}</span><button type="button" id="key_${a}" data-a="${a}">${keyLabel(SET.keys[a])}</button></div>`).join(''); $('keysMini').innerHTML = [['fwd', 'left', 'back', 'right'], ['jump'], ['sprint'], ['crouch'], ['wall', 'ramp', 'floor', 'cone'], ['edit'], ['reload'], ['w0', 'w1', 'w2', 'w3']].map((g, i) => `<li><span>${g.map(a => `<kbd>${keyLabel(SET.keys[a])}</kbd>`).join('')}</span>${['move', 'jump, climb onto ledges', 'sprint', 'crouch, slide while running', 'wall, ramp, floor, roof', 'edit the piece you’re aiming at', 'reload or rotate the ramp', 'hammer and guns'][i]}</li>`).join('') + '<li><span><kbd>Click</kbd><kbd>Right click</kbd></span>shoot or build, aim</li>'; labels(); }
   $('keys').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (cap) keysUI(); cap = b.dataset.a; const q = $('key_' + cap); q.textContent = 'Press a key'; q.classList.add('wait'); });
   function capture(code) { if (!cap) return false; if (code !== 'Escape') { const other = Object.keys(SET.keys).find(a => a !== cap && SET.keys[a] === code); if (other) SET.keys[other] = SET.keys[cap]; SET.keys[cap] = code; saveSettings(); } const a = cap; cap = null; keysUI(); $('key_' + a).focus(); return true; }
   $('keyReset').addEventListener('click', () => { for (const a in ACTIONS) SET.keys[a] = ACTIONS[a][1]; cap = null; saveSettings(); keysUI(); });
@@ -64,9 +79,9 @@ const UI = (() => {
   keysUI();
   function results() {
     const s = Game.me.stats, win = Game.score.me > Game.score.bot, t = Math.round(Game.clock);
-    $('endT').textContent = win ? 'You win' : 'VOLT-7 wins'; $('endS').textContent = `${Game.score.me} to ${Game.score.bot} against VOLT-7 on ${$('segDiff').querySelector(`[data-v=${SET.diff}]`).textContent}`;
+    $('endT').textContent = win ? 'You win' : CAST[SET.foe].name + ' wins'; $('endS').textContent = `${Game.score.me} to ${Game.score.bot} against ${CAST[SET.foe].name} on ${$('segDiff').querySelector(`[data-v=${SET.diff}]`).textContent}`;
     $('endG').innerHTML = [['Damage dealt', s.dmg], ['Accuracy', s.shots ? Math.round(s.hits / s.shots * 100) + '%' : '—'], ['Headshots', s.heads], ['Pieces built', s.built], ['Match time', Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0')]].map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('');
     view('end');
   }
-  return { frame, score, banner, tip, pop, hit, hurt: hurtBy, view, hideMenu, capture, results, labels, get capturing() { return !!cap; } };
+  return { frame, plates, score, banner, tip, pop, hit, hurt: hurtBy, view, hideMenu, capture, results, labels, get capturing() { return !!cap; } };
 })();

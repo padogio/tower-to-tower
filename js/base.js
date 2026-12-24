@@ -27,14 +27,14 @@ function seeded(s) {
 /* ---------- controls and settings ---------- */
 const ACTIONS = {
   fwd: ['Forward', 'KeyW'], left: ['Left', 'KeyA'], back: ['Back', 'KeyS'], right: ['Right', 'KeyD'],
-  jump: ['Jump', 'Space'], crouch: ['Crouch', 'ShiftLeft'],
+  jump: ['Jump', 'Space'], sprint: ['Sprint', 'ShiftLeft'], crouch: ['Crouch / slide', 'KeyX'], // not Ctrl: Ctrl+W closes the browser tab
   wall: ['Wall', 'KeyQ'], ramp: ['Ramp', 'KeyE'], floor: ['Floor', 'KeyC'], cone: ['Roof', 'KeyV'],
   edit: ['Edit piece', 'KeyG'], reload: ['Reload / rotate', 'KeyR'],
   w0: ['Hammer', 'Digit1'], w1: ['Nail gun', 'Digit2'], w2: ['Pump gun', 'Digit3'], w3: ['Rivet gun', 'Digit4']
 };
 const DIFFS = ['facile', 'normale', 'difficile', 'esperto'];
 const SET = {
-  mode: 'duello', diff: 'normale', goal: 5, sens: 1, ads: .7, fov: 80, quality: 'alta', vol: .7,
+  me: 'mason', foe: 'volt', mode: 'duello', diff: 'normale', goal: 5, sens: 1, ads: .7, fov: 80, quality: 'alta', vol: .7,
   invert: false, release: true, quick: false, keys: Object.fromEntries(Object.entries(ACTIONS).map(([k, v]) => [k, v[1]]))
 };
 const SAVE_KEY = 'torre-a-torre-2';
@@ -43,6 +43,9 @@ function applySettings(o) {
   for (const k in SET) {
     if (k === 'keys') { if (o.keys) for (const a in SET.keys) if (typeof o.keys[a] === 'string') SET.keys[a] = o.keys[a]; }
     else if (typeof o[k] === typeof SET[k]) SET[k] = o[k];
+  }
+  if (o.keys && !o.keys.sprint) { // saved before sprinting existed: no two actions on the same key
+    const k = SET.keys, free = () => ['ShiftLeft', 'KeyX', 'KeyZ', 'KeyB', 'KeyH'].find(c => !Object.values(k).includes(c)); k.sprint = ''; if (k.crouch === 'ShiftLeft') k.crouch = ''; k.sprint = free(); k.crouch = k.crouch || free();
   }
   if (!DIFFS.includes(SET.diff)) SET.diff = 'normale';
 }

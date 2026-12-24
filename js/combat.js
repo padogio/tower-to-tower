@@ -2,10 +2,10 @@
 /* Weapons, hits, damage and visual effects. */
 
 const WEAPONS = [
-  { name: 'Hammer', melee: true, dmg: 30, build: 80, rate: .62, range: 2.6, mag: 0, spread: 0 },
-  { name: 'Nail gun', dmg: 25, head: 1.5, build: 27, rate: .155, mag: 30, reload: 1.8, pellets: 1, spread: .007, add: .0034, max: .034, move: .011, rec: .0052, kick: .75, fall: [45, 110, .6] },
-  { name: 'Pump gun', dmg: 9, head: 1.5, build: 7, rate: .92, mag: 5, reload: .5, shells: true, pellets: 11, spread: .05, add: 0, max: .05, move: .008, rec: .03, kick: 2.2, fall: [7, 24, .28] },
-  { name: 'Rivet gun', dmg: 15, head: 1.4, build: 17, rate: .078, mag: 32, reload: 1.55, pellets: 1, spread: .017, add: .0028, max: .058, move: .012, rec: .0032, kick: .5, fall: [16, 45, .45] }
+  { name: 'Hammer', melee: true, dmg: 20, build: 75, rate: .56, range: 2.6, mag: 0, spread: 0 }, // twice the damage to builds on the marked spot
+  { name: 'Nail gun', dmg: 30, head: 1.5, build: 30, rate: .18, mag: 30, reload: 2, pellets: 1, spread: .007, add: .0034, max: .034, move: .011, rec: .0052, kick: .75, fall: [45, 110, .6] },
+  { name: 'Pump gun', dmg: 10, head: 1.75, build: 5.5, rate: .95, mag: 5, reload: .5, shells: true, pellets: 10, spread: .05, add: 0, max: .05, move: .008, rec: .03, kick: 2.2, fall: [7, 24, .28] },
+  { name: 'Rivet gun', dmg: 17, head: 1.5, build: 18, rate: .08, mag: 32, reload: 1.55, pellets: 1, spread: .017, add: .0028, max: .058, move: .012, rec: .0032, kick: .5, fall: [16, 45, .45] }
 ];
 const falloff = (w, d) => lerp(1, w.fall[2], smooth(w.fall[0], w.fall[1], d));
 
@@ -36,23 +36,24 @@ const _cl = V(), _d1 = V(), _d2 = V(), _p1 = V(), _p2 = V(), _r1 = V(), _u1 = V(
 /* ---------- shooting ---------- */
 function curSpread(a) {
   const w = WEAPONS[a.weapon]; if (w.melee) return 0;
-  const mv = Math.min(1, Math.hypot(a.vel.x, a.vel.z) / RUN) * w.move + (a.ground ? 0 : w.move * 1.3);
+  const mv = Math.min(1.3, Math.hypot(a.vel.x, a.vel.z) / RUN) * w.move + (a.ground ? 0 : w.move * 1.3);
+  if (!w.shells && a.ground && mv < w.move * .1 && a.sinceFire > .4) return 0; // standing still, the first shot goes exactly where you aim
   return Math.min(w.max + mv, w.spread + a.bloom + mv) * lerp(1, w.shells ? .84 : .42, a.adsT) * (a.crouched ? .8 : 1);
 }
 function startReload(a) { const w = WEAPONS[a.weapon]; if (a.reload > 0 || w.melee || a.ammo[a.weapon] >= w.mag) return; a.reload = a.reloadMax = w.reload; Sfx.at('reload', a.pos); }
 function updateWeapon(a, dt) {
-  const w = WEAPONS[a.weapon]; a.fireCd -= dt; a.swap = Math.max(0, a.swap - dt); a.sinceFire += dt; a.bloom = Math.max(0, a.bloom - dt * (a.sinceFire > .14 ? .13 : .018));
+  const w = WEAPONS[a.weapon]; for (let k = 0; k < a.cool.length; k++) a.cool[k] -= dt; /* each weapon has its own: after the pump gun you can switch and keep shooting */ a.swap = Math.max(0, a.swap - dt); a.sinceFire += dt; a.bloom = Math.max(0, a.bloom - dt * (a.sinceFire > .14 ? .13 : .018));
   if (a.reload > 0) { a.reload -= dt; if (a.reload <= 0) { if (w.shells) { a.ammo[a.weapon]++; Sfx.at('shell', a.pos); if (a.ammo[a.weapon] < w.mag) a.reload = a.reloadMax = w.reload; else { a.pump = 1; Sfx.at('pump', a.pos); } } else { a.ammo[a.weapon] = w.mag; Sfx.at('ready', a.pos); } } }
   if (a.swing > 0) { a.swing = Math.max(0, a.swing - dt / w.rate); if (!a.swingHit && a.swing < .66) { a.swingHit = true; meleeHit(a); } }
-  if (!a.cmd.fire || a.build || a.edit || a.swap > 0 || a.fireCd > 0) return;
-  if (w.melee) { a.swing = 1; a.swingHit = false; a.fireCd = w.rate; a.sinceFire = 0; Sfx.at('swing', a.pos); return; }
+  if (!a.cmd.fire || a.build || a.edit || a.climb || a.swap > 0 || a.cool[a.weapon] > 0) return;
+  if (w.melee) { a.swing = 1; a.swingHit = false; a.cool[0] = w.rate; a.sinceFire = 0; Sfx.at('swing', a.pos); return; }
   if (a.ammo[a.weapon] <= 0) { startReload(a); return; }
   if (a.reload > 0) { if (!w.shells) return; a.reload = 0; }
   fireGun(a, w);
 }
 // the shot starts from the crosshair, then we check that nothing blocks the barrel
 function fireGun(a, w) {
-  a.ammo[a.weapon]--; a.fireCd = w.rate; a.sinceFire = 0; a.stats.shots++;
+  a.ammo[a.weapon]--; a.cool[a.weapon] = w.rate; a.sinceFire = 0; a.stats.shots++;
   const s = curSpread(a), o = a.aimFrom(_p1), base = a.aimDir(_d1).clone(), src = a.muzzleSafe(_p2).clone();
   _r1.set(-base.z, 0, base.x).normalize(); _u1.crossVectors(_r1, base).normalize(); const R = _r1.clone(), U = _u1.clone(), O = o.clone();
   let tot = 0, head = false, who = null, at = null; const broke = new Map();
@@ -76,11 +77,11 @@ function fireGun(a, w) {
   if (w.shells) setTimeout(() => Sfx.at('pump', a.pos), 240);
 }
 function meleeHit(a) {
-  const w = WEAPONS[0], o = a.eye(_p1).clone(), d = a.aimDir(_d1).clone(); let h = castAll(o, d, w.range, a);
+  const w = WEAPONS[0], o = a.eye(_p1).clone(), s = a.aimFrom(_p2).clone(), l = a.aimDir(_d1).clone(), d = s.addScaledVector(l, castAll(s, l, w.range + 1.2, a).t).sub(o).normalize(); let h = castAll(o, d, w.range, a); // it lands where the crosshair points
   if (!h.piece && !h.actor) for (const e of [.35, -.35]) { const q = d.clone().applyAxisAngle(AXY, e), n = castAll(o, q, w.range, a); if (n.actor || n.piece) { h = n; break; } }
   const end = o.addScaledVector(d, h.t);
   if (h.actor) { hurt(h.actor, w.dmg, false, a, end); Sfx.at('smash', a.pos); FX.spark(end, 6, 0xffe9b0); }
-  else if (h.piece) { Build.damage(h.piece, w.build); if (!a.free) a.mats = Math.min(MATS, a.mats + 3); /* the hammer gives material back */ Sfx.at('smash', a.pos); FX.spark(end, 8, h.piece.team === 'p' ? 0x7fa8f5 : 0xf0a070); }
+  else if (h.piece) { const p = h.piece, two = a.brain ? Math.random() < a.brain.L.peek * .4 : FX.weak(p, end); Build.damage(p, w.build * (two ? 2 : 1)); if (!a.brain) FX.mark(p, o, d, two); if (two) Sfx.at('crit', a.pos); Sfx.at('smash', a.pos); FX.spark(end, 8, h.piece.team === 'p' ? 0x7fa8f5 : 0xf0a070); }
   else if (h.kind) { Sfx.at('smash', a.pos, .5); FX.spark(end, 5, 0xf0dcb8); }
 }
 function hurt(t, d, head, by, at) {
@@ -103,6 +104,8 @@ const FX = (() => {
   const chip = (x, y, z, vx, vy, vz, s, col, life, o = {}) => add(chips, { x, y, z, vx, vy, vz, sx: s * rnd(.6, 1.3), sy: s * rnd(.4, 1), sz: s * rnd(.6, 1.3), rx: rnd(TAU), ry: rnd(TAU), w: rnd(-12, 12), col, t: life, T: life, g: 18, ...o });
   const puff = (x, y, z, s, col, life = .5, v = .8) => add(puffs, { x, y, z, vx: rnd(-v, v), vy: rnd(.1, v), vz: rnd(-v, v), s, col, t: life, T: life });
   const star = (() => { const p = []; for (let k = 0; k < 8; k++) { const a = k / 8 * TAU, b = (k + 1) / 8 * TAU, r = k % 2 ? .11 : .3, q = k % 2 ? .3 : .11; p.push(0, 0, 0, Math.cos(a) * r, Math.sin(a) * r, 0, Math.cos(b) * q, Math.sin(b) * q, 0); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); return g; })();
+  // the spot to hit with the hammer: it shows up after the first hit and moves every time you get it
+  const spot = new THREE.Mesh(new THREE.PlaneGeometry(.5, .5), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, fog: false, map: canvasTex(128, 128, g => { const c = (r, w, f) => { g.beginPath(); g.arc(64, 64, r, 0, TAU); if (w) { g.lineWidth = w; g.strokeStyle = f; g.stroke(); } else { g.fillStyle = f; g.fill(); } }; c(46, 24, '#231942'); c(46, 13, '#ffc629'); c(17, 0, '#231942'); c(11, 0, '#fff3d9'); }) })), wk = { p: null, at: V(), t: 0 }; spot.renderOrder = 7; spot.visible = false; scene.add(spot);
   const flashes = new Map(), PAL = { p: [0x2f6fe0, 0x4a88f0, 0xfbeed2, 0x2861c9], b: [0xe0663a, 0xea7a4c, 0xfbeed2, 0xc94e27] }, WOOD = [0xe5b77f, 0xd8a164, 0xefca97];
   return {
     chip, puff,
@@ -117,12 +120,18 @@ const FX = (() => {
     },
     shatter(a) { const c = a.fig.headPos; for (let k = 0; k < 14; k++) { const q = rnd(TAU); chip(c.x + Math.cos(q) * .4, a.pos.y + rnd(.6, 1.7), c.z + Math.sin(q) * .4, Math.cos(q) * 3.4, rnd(1, 4), Math.sin(q) * 3.4, .1, 0x9fdcff, .6); } },
     burst(a) { // the loser falls apart into mosaic tiles
-      const pal = a.team === 'p' ? [0x2f6fe0, 0xffc629, 0xfff0d6, 0xe0532f, 0x2e3f74] : [0xf0642c, 0x35304a, 0xfff0d6, 0xffc629, 0x8e97b0];
+      const pal = CAST[a.kind].pal;
       for (let k = 0; k < 150; k++) { const q = rnd(TAU), r = Math.sqrt(Math.random()) * .4, y = rnd(0, a.h); chip(a.pos.x + Math.cos(q) * r, a.pos.y + y, a.pos.z + Math.sin(q) * r, Math.cos(q) * rnd(1, 5) + a.vel.x * .3, rnd(2, 9), Math.sin(q) * rnd(1, 5) + a.vel.z * .3, rnd(.07, .16), pick(pal), rnd(.9, 1.9), { sy: .05, g: 11 }); }
       for (let k = 0; k < 14; k++) puff(a.pos.x + rnd(-.6, .6), a.pos.y + rnd(.1, 1.7), a.pos.z + rnd(-.6, .6), rnd(.09, .24), 0xfff2d8, rnd(.3, .6), 3);
     },
-    clear() { chips.l.length = puffs.l.length = tr.l.length = 0; },
+    weak: (p, at) => wk.p === p && wk.at.distanceTo(at) < .4,
+    mark(p, o, d, moved) {
+      wk.t = 3; if (p.dead) { wk.p = null; return; } if (wk.p === p && !moved) return; wk.p = null; const q = V();
+      for (let k = 0; k < 12 && !wk.p; k++) { const a = rnd(TAU), r = rnd(.2, .34); q.copy(d).applyAxisAngle(AXY, Math.cos(a) * r); q.y += Math.sin(a) * r; q.normalize(); const h = castAll(o, q, WEAPONS[0].range - .1, Game.me); if (h.piece === p) { wk.p = p; wk.at.copy(o).addScaledVector(q, h.t); } }
+    },
+    clear() { chips.l.length = puffs.l.length = tr.l.length = 0; wk.p = null; },
     update(dt) {
+      wk.t -= dt; spot.visible = !!wk.p && !wk.p.dead && wk.t > 0 && Game.me.weapon === 0 && !Game.me.build && !Game.me.edit; if (!spot.visible) wk.p = null; else { spot.position.copy(camera.position).sub(wk.at).setLength(.25).add(wk.at); spot.quaternion.copy(camera.quaternion); spot.scale.setScalar(1 + Math.sin(wk.t * 11) * .09); }
       const L = chips.l; for (let k = L.length - 1; k >= 0; k--) { const c = L[k]; c.t -= dt; if (c.t <= 0) { L.splice(k, 1); continue; } c.vy -= c.g * dt; c.x += c.vx * dt; c.y += c.vy * dt; c.z += c.vz * dt; c.rx += c.w * dt; c.ry += c.w * .7 * dt; if (c.y < .05 && c.vy < 0) { c.y = .05; c.vy *= -.35; c.vx *= .6; c.vz *= .6; c.w *= .5; } }
       L.forEach((c, k) => { O.position.set(c.x, c.y, c.z); O.rotation.set(c.rx, c.ry, 0); const f = Math.min(1, c.t / (c.T * .35)); O.scale.set(c.sx * f, c.sy * f, c.sz * f); O.updateMatrix(); chips.m.setMatrixAt(k, O.matrix); chips.m.setColorAt(k, C.setHex(c.col)); });
       const P = puffs.l; for (let k = P.length - 1; k >= 0; k--) { const c = P[k]; c.t -= dt; if (c.t <= 0) { P.splice(k, 1); continue; } c.x += c.vx * dt; c.y += c.vy * dt; c.z += c.vz * dt; c.vx *= 1 - 3 * dt; c.vz *= 1 - 3 * dt; }

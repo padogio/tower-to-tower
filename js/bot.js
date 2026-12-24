@@ -1,11 +1,11 @@
 'use strict';
-/* VOLT-7's brain. It uses the same controls as the player: no cheats, just different reflexes. */
+/* The opponent's brain. It uses the same controls as the player: no cheats, just different reflexes. */
 
 const LEVELS = {
-  facile: { react: .62, turn: 5, err: .085, gap: 1.7, build: .36, buildP: .3, dmg: .55, speed: .84, peek: 0, box: .25, climb: .55 },
-  normale: { react: .38, turn: 8, err: .052, gap: 1.25, build: .22, buildP: .55, dmg: .75, speed: .94, peek: .3, box: .55, climb: .8 },
-  difficile: { react: .25, turn: 12, err: .034, gap: 1, build: .13, buildP: .82, dmg: .95, speed: 1, peek: .6, box: .8, climb: .95 },
-  esperto: { react: .16, turn: 18, err: .021, gap: .85, build: .075, buildP: 1, dmg: 1, speed: 1, peek: .9, box: 1, climb: 1 }
+  facile: { react: .62, turn: 5, err: .085, gap: 1.7, build: .36, buildP: .3, dmg: .55, speed: .84, peek: 0, box: .25, climb: .55, tower: 0 },
+  normale: { react: .38, turn: 8, err: .052, gap: 1.25, build: .22, buildP: .55, dmg: .75, speed: .94, peek: .3, box: .55, climb: .8, tower: .35 },
+  difficile: { react: .25, turn: 12, err: .034, gap: 1, build: .13, buildP: .82, dmg: .95, speed: 1, peek: .6, box: .8, climb: .95, tower: .65 },
+  esperto: { react: .16, turn: 18, err: .021, gap: .85, build: .075, buildP: 1, dmg: 1, speed: 1, peek: .9, box: 1, climb: 1, tower: .85 }
 };
 const dirOf = (yaw, pitch, o) => o.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
 const wallOf = (i, j, L, d) => d === 0 ? { k: 'wall', ax: 'x', i: i + 1, j, L } : d === 2 ? { k: 'wall', ax: 'x', i, j, L } : d === 1 ? { k: 'wall', ax: 'z', i, j: j + 1, L } : { k: 'wall', ax: 'z', i, j, L };
@@ -23,14 +23,14 @@ class Brain {
     me.aimFrom = o => me.eye(o); me.aimDir = o => dirOf(me.yaw, me.pitch, o); me.muzzleSafe = o => me.eye(o); me.recoil = r => { me.pitch += r * .5; this.shot(); };
     this.reset();
   }
-  reset() { Object.assign(this, { mode: 'spinta', modeT: 0, thinkT: 0, scanT: 0, los: false, blk: null, seen: 0, lost: 0, ex: 0, ey: 0, side: 1, sideT: 0, q: [], putT: .4, hand: 0, hurtAcc: 0, boxCD: 3, wallCD: 1, burst: 0, rest: 0, stuck: 0, lx: 0, lz: 0, jumpT: 1, cdir: 0, peek: null, exit: null, head: false, threat: false, wpnT: 0, t: rnd(9), shift: 0 }); }
+  reset() { Object.assign(this, { mode: 'spinta', modeT: 0, thinkT: 0, scanT: 0, los: false, blk: null, seen: 0, lost: 0, ex: 0, ey: 0, side: 1, sideT: 0, q: [], putT: .4, hand: 0, hurtAcc: 0, boxCD: 3, wallCD: 1, burst: 0, rest: 0, stuck: 0, lx: 0, lz: 0, jumpT: 1, cdir: 0, peek: null, exit: null, head: false, threat: false, wpnT: 0, t: rnd(9), shift: 0, holdT: [0, 0, 0, 0], spin: 0, spinT: 0 }); }
   cell() { const p = this.me.pos; return [Math.floor(p.x / CELL), Math.floor(p.z / CELL), Math.floor((p.y + .3) / LVL)]; }
-  put(s) { const m = this.me; if (!Build.can(m, s)) return null; m.build = s.k; m.edit = null; m.flick = 1; this.hand = .15; m.stats.built++; return Build.place(m, s); }
+  put(s) { const m = this.me; if (!Build.can(s)) return null; m.build = s.k; m.edit = null; m.flick = 1; this.hand = .15; m.stats.built++; return Build.place(m, s); }
   onHurt(d) { this.hurtAcc += d; if (this.passive) return; if (this.wallCD <= 0 && Math.random() < this.L.buildP && this.mode !== 'riparo') { this.wallCD = rnd(1.1, 2.4); const [i, j, L] = this.cell(); this.q.unshift(wallOf(i, j, L, quadOf(this.foe.pos.x - this.me.pos.x, this.foe.pos.z - this.me.pos.z))); } }
-  shot() { const m = this.me; if (m.weapon === 2 && this.d < 9 && this.mode === 'scontro' && Math.random() < this.L.peek * .55) { const [i, j, L] = this.cell(); this.q.push(wallOf(i, j, L, quadOf(this.dx, this.dz))); this.wallCD = 1.6; } }
+  shot() { const m = this.me; if (m.weapon === 2 && this.d < 9 && this.mode === 'scontro' && Math.random() < this.L.peek * .55) { const [i, j, L] = this.cell(); this.q.push(wallOf(i, j, L, quadOf(this.dx, this.dz))); this.wallCD = 1.6; } else if (m.weapon === 2 && this.d < 9 && m.ammo[3] > 4 && Math.random() < this.L.peek * .8) { m.select(3); this.wpnT = .9; } /* pump, then rivets */ }
 
   update(dt) {
-    const m = this.me, f = this.foe, L = this.L, c = m.cmd; c.x = c.z = 0; c.jump = c.fire = c.ads = c.crouch = false; this.t += dt;
+    const m = this.me, f = this.foe, L = this.L, c = m.cmd; m.still(); this.t += dt;
     if (!m.alive) return;
     this.dx = f.pos.x - m.pos.x; this.dz = f.pos.z - m.pos.z; this.dy = f.pos.y - m.pos.y; this.d = Math.hypot(this.dx, this.dz);
     if (this.hand > 0) { this.hand -= dt; if (this.hand <= 0) { m.build = null; m.swap = Math.max(m.swap, .07); } }
@@ -59,13 +59,13 @@ class Brain {
     if (this.mode === 'riparo' && busy) return;
     if (this.hurtAcc > 38 && this.boxCD <= 0 && m.ground && !m.onSlope && Math.random() < L.box) return this.box();
     if (this.mode === 'salita' && busy && this.dy > -1.5) return;
-    if (this.dy > 2.3 && this.d < 34 && m.mats > 4) { if (Math.random() < L.climb) return this.rise(rnd(3, 6)); }
-    if (!this.los && this.blk && this.d < 14 && this.lost > .3) { if (this.mode !== 'sfonda') { this.mode = 'sfonda'; this.modeT = rnd(1.2, 2.4); } return; }
-    if (this.d > 17) { if (this.mode !== 'salita' && this.threat && m.mats > 8 && Math.random() < L.climb * .35) return this.rise(rnd(1.4, 2.6)); this.mode = 'spinta'; return; }
-    if (this.mode === 'scontro' && m.mats > 10 && this.dy > -1 && Math.random() < L.climb * .035) return this.rise(rnd(1, 2)); // look for height
+    if (this.dy > 2.3 && this.d < 34) { if (Math.random() < L.climb) return this.rise(rnd(3, 6)); }
+    if (!this.los && this.blk && this.d < 14 && this.lost > .3) { if (this.mode !== 'sfonda') { this.mode = 'sfonda'; this.modeT = rnd(1.2, 2.4); } else if (this.lost > 4) { this.lost = 1; if (Math.random() < .5) this.rise(rnd(2, 4)); else { this.home = this.cell(); this.leave(); } } /* neither can see the other: change position */ return; }
+    if (this.d > 17) { if (this.mode !== 'salita' && this.threat && Math.random() < L.climb * .35) return this.rise(rnd(1.4, 2.6)); this.mode = 'spinta'; return; }
+    if (this.mode === 'scontro' && this.dy > -1 && Math.random() < L.climb * .035) return this.rise(rnd(1, 2)); // look for height
     this.mode = 'scontro';
   }
-  rise(t) { this.mode = 'salita'; this.modeT = t; this.cdir = quadOf(this.dx, this.dz); }
+  rise(t) { this.mode = 'salita'; this.modeT = t; this.cdir = quadOf(this.dx, this.dz); this.spin = this.d < 16 && Math.random() < this.L.tower ? pick([1, 3]) : 0; this.spinT = 0; if (this.spin) this.modeT += 1.5; }
   box() {
     const [i, j, L] = this.cell(), d = quadOf(this.dx, this.dz); this.mode = 'riparo'; this.modeT = rnd(2.4, 4); this.boxCD = rnd(7, 12); this.exit = null;
     this.q = [d, (d + 1) % 4, (d + 3) % 4, (d + 2) % 4].map(e => wallOf(i, j, L, e)); this.q.push({ k: 'cone', i, j, L: L + 1 }); this.home = [i, j, L]; this.peeked = 0;
@@ -73,7 +73,7 @@ class Brain {
 
   go(x, z) { const l = Math.hypot(x, z); if (l > .01) { this.me.cmd.x = x / l; this.me.cmd.z = z / l; } }
   push(dt) { // zigzag forward, with a wall in front when under fire
-    const a = Math.atan2(this.dx, this.dz) + Math.sin(this.t * 1.7) * .55; this.go(Math.sin(a), Math.cos(a));
+    const a = Math.atan2(this.dx, this.dz) + Math.sin(this.t * 1.7) * .55; this.go(Math.sin(a), Math.cos(a)); this.me.cmd.sprint = this.d > 15 && this.me.reload <= 0;
     if (this.threat && this.wallCD <= 0 && Math.random() < this.L.buildP * dt * 5) { this.wallCD = rnd(1, 2.2); const [i, j, L] = this.cell(), d = quadOf(this.dx, this.dz); this.q.push(wallOf(i + OFF[d][0], j + OFF[d][1], L, d)); }
     if (this.jumpT <= 0 && Math.random() < dt * .5) { this.me.cmd.jump = true; this.jumpT = 1; }
   }
@@ -85,8 +85,20 @@ class Brain {
     if (this.jumpT <= 0 && this.los && Math.random() < dt * (this.d < 9 ? 1.6 : .6)) { m.cmd.jump = true; this.jumpT = rnd(.7, 1.6); }
     if (this.jumpT < .2 && this.d > 10 && this.side === 0) m.cmd.crouch = true;
   }
+  tower(dt, r, i, j) { // a tower on a single cell: at the top of each ramp two walls, a floor and the next ramp, a quarter turn further on
+    const m = this.me, L = r ? r.L + 1 : Math.floor((m.pos.y + (m.ground ? .3 : 1.6)) / LVL), cx = (i + .5) * CELL - m.pos.x, cz = (j + .5) * CELL - m.pos.z, along = e => HC - OFF[e][0] * cx - OFF[e][1] * cz; // along: how far into the cell, in that direction
+    const e = Build.get({ k: 'ramp', i, j, L }); if (L >= MAXL - 2 || (this.spinT += dt) > 2.2 || (e && !r && m.ground && m.pos.y < Build.slopeY(e, m.pos.x, m.pos.z) - 1)) { this.spin = 0; return; } // too high, or something is in the way
+    if (r) { const [ox, oz] = OFF[r.dir]; this.cdir = (r.dir + this.spin) % 4; this.go(ox + (ox ? 0 : clamp(cx, -.6, .6)), oz + (oz ? 0 : clamp(cz, -.6, .6))); if (along(r.dir) < 3.2) return; if (m.ground && this.jumpT <= 0) { m.cmd.jump = true; this.jumpT = .7; } }
+    const d = this.cdir, back = r ? r.dir : (d + 4 - this.spin) % 4, low = L && Build.get({ k: 'ramp', i, j, L: L - 1 }), on = low && low.k === 'ramp';
+    if (!r && along(d) > (on ? 3.6 : 2.6)) { this.go(cx, cz); return; }
+    if (this.putT > 0 || this.q.length) return;
+    const l = [...(on ? [wallOf(i, j, L, back)] : []), wallOf(i, j, L, d), ...(L ? [{ k: 'floor', i, j, L }] : []), { k: 'ramp', i, j, L, dir: d }], s = l.find(s => !Build.get(s)); // whatever is missing, in this order
+    if (!s) this.go(OFF[d][0], OFF[d][1]); /* all there: about to land on the new ramp */ else if (this.put(s)) { this.putT = this.L.build; if (s.k === 'ramp') this.spinT = 0; } else this.spin = 0;
+    if (this.dy < -LVL * 1.6 && this.d < 12) this.modeT = 0;
+  }
   climb(dt) { // ramp, wall in front, and up it goes
     const m = this.me, r = m.onSlope && m.onSlope.k === 'ramp' ? m.onSlope : null, i = Math.floor(m.pos.x / CELL), j = Math.floor(m.pos.z / CELL);
+    if (this.spin) return this.tower(dt, r, i, j);
     if (!r && m.ground && Math.random() < dt * 2) this.cdir = quadOf(this.dx, this.dz);
     const d = this.cdir, ni = i + OFF[d][0], nj = j + OFF[d][1], L = r && r.dir === d ? r.L + 1 : Math.floor((m.pos.y + 1.6) / LVL);
     if (ni < -HALF || ni >= HALF || nj < -HALF || nj >= HALF || L >= MAXL - 1) { this.cdir = quadOf(-m.pos.x, -m.pos.z); if (this.cdir === d) this.cdir = (d + 1) % 4; if (L >= MAXL - 1) this.modeT = 0; return; }
@@ -102,10 +114,15 @@ class Brain {
     const m = this.me, [i, j, L] = this.home, hx = (i + .5) * CELL - m.pos.x, hz = (j + .5) * CELL - m.pos.z;
     if (this.exit) { this.exit.t -= dt; this.go(this.exit.x - m.pos.x, this.exit.z - m.pos.z); if (this.exit.t <= 0) { this.mode = 'spinta'; this.modeT = 0; this.exit = null; } return; }
     if (Math.hypot(hx, hz) > .5) this.go(hx, hz);
+    for (let e = 0; e < 4; e++) { const w = wallOf(i, j, L, e); if (Build.get(w)) this.holdT[e] = this.L.react * rnd(.7, 1.5) / (.35 + this.L.buildP); else if ((this.holdT[e] -= dt) <= 0 && !this.q.length) { this.q.push(w); this.holdT[e] = 1; } } // a broken wall goes back up, unless you take its place first
     if (this.q.length) return;
     const need = [1, 2, 3].find(w => m.ammo[w] < WEAPONS[w].mag * .5); if (need && m.reload <= 0 && !this.los) { if (m.weapon !== need) { m.select(need); this.wpnT = 1.4; } else startReload(m); }
     if (!this.peek && m.reload <= 0 && this.peeked < 2 && this.modeT < 2.6 && Math.random() < this.L.peek * dt * 4) { if (this.open(rnd(.9, 1.5), true)) this.peeked++; }
-    if (this.modeT <= .1 && !this.peek) { const d = quadOf(this.dx, this.dz), p = Build.get(wallOf(i, j, L, d)); if (p && p.team === m.team) Build.edit(p, 1 << 1 | 1 << 4); this.exit = { x: (i + .5 + OFF[d][0] * .85) * CELL, z: (j + .5 + OFF[d][1] * .85) * CELL, t: 1.1 }; }
+    if (this.modeT <= .1 && !this.peek) this.leave();
+  }
+  leave() { // open a door towards the rival and go out
+    const [i, j, L] = this.home, d = quadOf(this.dx, this.dz), p = Build.get(wallOf(i, j, L, d)); if (p && p.team === this.me.team) Build.edit(p, 1 << 1 | 1 << 4);
+    this.mode = 'riparo'; this.modeT = 2; this.q.length = 0; this.exit = { x: (i + .5 + OFF[d][0] * .85) * CELL, z: (j + .5 + OFF[d][1] * .85) * CELL, t: 1.1 };
   }
   open(t, shut) { // remove the tile on the line of fire from one of its own walls
     const m = this.me, e = m.eye(_be1), d = this.foe.chest(_be2).sub(e), l = d.length(); d.multiplyScalar(1 / l); const h = Build.ray(e, d, Math.min(l, 7)); if (!h || h.p.team !== m.team || h.p.k !== 'wall') return false;

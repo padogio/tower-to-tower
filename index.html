@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tower to Tower 1v1</title>
-<meta name="description" content="A third-person 1v1 build fight that runs in your browser. Put up walls, ramps, floors and roofs, cut windows in them and knock VOLT-7 off its own tower.">
+<meta name="description" content="A third-person 1v1 build fight that runs in your browser. Put up walls, ramps, floors and roofs, cut windows in them and knock your opponent off their own tower.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Tower to Tower 1v1">
 <meta property="og:description" content="A third-person 1v1 build fight in your browser. Free, desktop only: mouse and keyboard.">
@@ -12,7 +12,7 @@
 <meta property="og:image" content="https://padogio.github.io/tower-to-tower/cover.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%232a5fd0' d='M4 3h6v4h3V3h6v4h3V3h6v26H4z'/%3E%3Cpath fill='%23ffc629' d='M12 29V19a4 4 0 0 1 8 0v10z'/%3E%3C/svg%3E">
-<meta name="claude:search" content="Tower to Tower is an original third-person build-and-shoot duel in the browser. You play a bricklayer against a robot in a cartoon 3D Italian piazza, placing and editing walls, ramps, floors and roofs while fighting with a nail gun, pump gun, rivet gun and hammer. First to the chosen number of rounds wins, and a training mode has a harmless target. A build-fight arena shooter, also called a box-fight or 1v1 build battle.">
+<meta name="claude:search" content="Tower to Tower is an original third-person build-and-shoot duel in the browser. You pick one of five characters and fight in a cartoon 3D Italian piazza, placing and editing walls, ramps, floors and roofs while fighting with a nail gun, pump gun, rivet gun and hammer. First to the chosen number of rounds wins, and a training mode has a harmless target. A build-fight arena shooter, also called a box-fight or 1v1 build battle.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@500;600&family=Bungee&display=swap" rel="stylesheet">
@@ -64,6 +64,18 @@ kbd{display:inline-block;min-width:24px;padding:1px 6px;margin-right:3px;border-
 #endG dt{font-size:16px}#endG dd{margin:0;font:700 25px/1 var(--cond)}
 #phone{display:none;background:var(--ink);border-radius:8px;padding:10px 12px;font-size:15px;margin-bottom:4px}
 @media (hover:none) and (pointer:coarse){#phone{display:block}}
+/* name plates under the fighters: arrows change character */
+#menu:not([data-on=main]) #cast{display:none}
+.who{--c:var(--blu);position:absolute;left:0;top:0;display:grid;grid-template-columns:auto minmax(clamp(74px,9.4vw,128px),auto) auto;align-items:center;justify-items:center;padding:0 5px 7px;border-radius:10px;background:var(--crema);color:var(--ink);box-shadow:0 5px 0 var(--c);pointer-events:auto}
+.who.foe{--c:var(--cotto)}
+.who small{grid-column:1/-1;margin-top:-11px;padding:2px 11px;border-radius:6px;background:var(--c);color:#fff;font:700 15px/1.25 var(--cond)}
+.who strong{padding:0 3px;font:400 clamp(17px,2vw,25px)/1 var(--big);white-space:nowrap}
+.who button{display:grid;place-items:center;width:clamp(32px,3.4vw,42px);height:40px;border:0;border-radius:7px;background:none}
+.who button::before{content:"";width:0;height:0;border:solid #0000;border-width:9px 13px 9px 0;border-right-color:var(--ink)}
+.who button[data-s="1"]::before{transform:scaleX(-1)}
+.who button:hover{background:var(--sole)}.who button:active{transform:translateY(2px)}
+.who span{grid-column:1/-1;display:flex;gap:5px}
+.who i{width:8px;height:8px;border-radius:50%;background:#23194233}.who i.on{background:var(--c)}
 @media (max-width:640px){#tower{left:9px;right:9px;width:auto;max-height:66%}}
 
 /* in-game HUD */
@@ -82,6 +94,7 @@ kbd{display:inline-block;min-width:24px;padding:1px 6px;margin-right:3px;border-
 .bar div{height:20px;background:#231942b3;-webkit-mask:repeating-linear-gradient(90deg,#000 0 calc(10% - 3px),#0000 calc(10% - 3px) 10%);mask:repeating-linear-gradient(90deg,#000 0 calc(10% - 3px),#0000 calc(10% - 3px) 10%)}
 .bar:last-child div{height:26px;-webkit-mask-position:0;mask-position:0}
 .bar i{display:block;height:100%;transition:width .14s}
+#en{height:7px;margin-left:55px;border-radius:4px;background:#231942b3;overflow:hidden;opacity:0;transition:opacity .25s}#en.on{opacity:1}#en i{display:block;height:100%;background:var(--sole)}
 #bSh{background:linear-gradient(#a5e2ff 0 28%,#58b8f5 28%)}#bHp{background:linear-gradient(#ff9d66 0 28%,var(--cotto) 28%)}
 #gear{position:absolute;right:18px;bottom:18px;display:grid;justify-items:end;gap:7px}
 #gear>div{display:flex;gap:6px;align-items:flex-end}
@@ -101,6 +114,8 @@ kbd{display:inline-block;min-width:24px;padding:1px 6px;margin-right:3px;border-
 #cross u{display:none;position:absolute;width:calc(var(--g)*2);height:calc(var(--g)*2);left:calc(var(--g)*-1);top:calc(var(--g)*-1);border:3px solid currentColor;border-radius:50%;outline:1px solid #23194280}
 #cross.ring i:not(:nth-child(5)),#cross.dot i:not(:nth-child(5)){display:none}#cross.ring u{display:block}
 #cross.foe{color:#ffd13d}#cross.block{color:#ff6a55}
+#pz{position:absolute;left:50%;top:calc(50% + 62px);transform:translateX(-50%);display:flex;align-items:center;gap:6px;opacity:0;font:700 17px/1 var(--cond);text-shadow:var(--sh)}#pz.on{opacity:1}
+#pz div{width:104px;height:12px;padding:2px;border-radius:4px;background:#231942e6}#pz i{display:block;height:100%;border-radius:2px;background:#fff3d9}
 #mark{position:absolute;left:50%;top:50%;width:0;height:0;opacity:0;transition:opacity .16s;color:#fff}
 #mark::before,#mark::after{content:"";position:absolute;width:36px;height:4px;left:-18px;top:-2px;background:linear-gradient(90deg,currentColor 0 30%,#0000 30% 70%,currentColor 70%)}
 #mark::before{transform:rotate(45deg)}#mark::after{transform:rotate(-45deg)}
@@ -119,7 +134,7 @@ kbd{display:inline-block;min-width:24px;padding:1px 6px;margin-right:3px;border-
 @keyframes pop{0%{transform:scale(1.7);opacity:0}}
 #tip{position:absolute;left:50%;top:64%;transform:translateX(-50%);max-width:86%;padding:6px 14px;border-radius:7px;background:#231942d9;font:600 19px/1.25 var(--cond);text-align:center;opacity:0;transition:opacity .2s}
 #tip.on{opacity:1}
-#hud.dead :is(#cross,#mark,#dir,#gear,#vita,#foe,#tip){display:none!important}
+#hud.dead :is(#cross,#pz,#mark,#dir,#gear,#vita,#foe,#tip){display:none!important}
 #broken{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;padding:24px;background:var(--blu)}
 @media (max-width:820px){#score b{display:none}.bar{grid-template-columns:38px 1fr}.bar b{font-size:18px}}
 @media (max-width:560px){#rnd{font-size:16px}#score i{display:none}.slot b{font-size:13px}}
@@ -128,15 +143,16 @@ kbd{display:inline-block;min-width:24px;padding:1px 6px;margin-right:3px;border-
 </head>
 <body>
 <div id="hud" hidden>
-  <div id="score"><div class="sMe"><b>Mason</b><span id="pMe"></span><strong id="nMe">0</strong></div><div id="rnd">Round 1</div><div class="sBot"><strong id="nBot">0</strong><span id="pBot"></span><b>VOLT-7</b></div></div>
+  <div id="score"><div class="sMe"><b id="hMe"></b><span id="pMe"></span><strong id="nMe">0</strong></div><div id="rnd">Round 1</div><div class="sBot"><strong id="nBot">0</strong><span id="pBot"></span><b id="hBot"></b></div></div>
   <div id="dir"></div>
   <div id="cross" class="bars"><i></i><i></i><i></i><i></i><i></i><u></u></div><div id="mark"></div>
+  <div id="pz"><div><i id="bPz"></i></div><span id="tPz"></span></div>
   <div id="foe"><div><i id="fHp"></i><i id="fSh"></i></div></div>
   <div id="nums"></div>
   <div id="ban" role="status"></div><div id="tip" role="status"></div>
-  <div id="vita"><div class="bar"><b id="tSh">100</b><div><i id="bSh"></i></div></div><div class="bar"><b id="tHp">100</b><div><i id="bHp"></i></div></div></div>
+  <div id="vita"><div id="en"><i id="bEn"></i></div><div class="bar"><b id="tSh">100</b><div><i id="bSh"></i></div></div><div class="bar"><b id="tHp">100</b><div><i id="bHp"></i></div></div></div>
   <div id="gear">
-    <div><span class="count"><strong id="mats">80</strong> pieces</span><div id="blds" style="display:flex;gap:6px"></div></div>
+    <div><div id="blds" style="display:flex;gap:6px"></div></div>
     <div><span class="count"><strong id="ammo">30</strong><span id="mag">/ 30</span></span><div id="weps" style="display:flex;gap:6px"></div></div>
   </div>
 </div>
@@ -144,12 +160,12 @@ kbd{display:inline-block;min-width:24px;padding:1px 6px;margin-right:3px;border-
 <div id="menu"><div id="tower"><main id="panel">
   <section data-view="main">
     <h1>Tower to Tower</h1>
-    <p>You’re Mason, the bricklayer. Build faster than VOLT-7 and knock it off its own tower.</p>
+    <p>Pick a character, build faster than your opponent and knock them off their own tower.</p>
     <p id="phone">You need a mouse and keyboard to play: open this page on a computer.</p>
     <span class="lab" id="lMode">Mode</span>
     <div class="seg" id="segMode" role="group" aria-labelledby="lMode"><button type="button" data-v="duello">Duel</button><button type="button" data-v="allenamento">Training</button></div>
     <p class="note" id="modeNote"></p>
-    <div id="rowDiff"><span class="lab" id="lDiff">VOLT-7 skill</span>
+    <div id="rowDiff"><span class="lab" id="lDiff">Opponent skill</span>
     <div class="seg" id="segDiff" role="group" aria-labelledby="lDiff"><button type="button" data-v="facile">Easy</button><button type="button" data-v="normale">Normal</button><button type="button" data-v="difficile">Hard</button><button type="button" data-v="esperto">Expert</button></div></div>
     <div id="rowGoal"><span class="lab" id="lGoal">Rounds to win</span>
     <div class="seg" id="segGoal" role="group" aria-labelledby="lGoal"><button type="button" data-v="3">3</button><button type="button" data-v="5">5</button><button type="button" data-v="10">10</button></div></div>
@@ -187,21 +203,27 @@ kbd{display:inline-block;min-width:24px;padding:1px 6px;margin-right:3px;border-
     <button type="button" class="go" id="again">Rematch</button>
     <div class="two"><button type="button" class="alt" id="home">Back to menu</button></div>
   </section>
-</main></div></div>
+</main></div>
+<div id="cast">
+  <div class="who" id="whoMe" role="group" aria-label="Your character"><small>You</small><button type="button" data-w="me" data-s="-1" aria-label="Previous character"></button><strong aria-live="polite"></strong><button type="button" data-w="me" data-s="1" aria-label="Next character"></button><span></span></div>
+  <div class="who foe" id="whoBot" role="group" aria-label="Opponent’s character"><small>Opponent</small><button type="button" data-w="foe" data-s="-1" aria-label="Previous opponent"></button><strong aria-live="polite"></strong><button type="button" data-w="foe" data-s="1" aria-label="Next opponent"></button><span></span></div>
+</div></div>
 
 <div id="broken" hidden><h2>The game can’t start</h2><p>You need an up-to-date browser with 3D graphics turned on (WebGL 2). Try Chrome, Edge, Firefox or Safari on a computer.</p></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.149.0/three.min.js"></script>
-<script src="js/base.js"></script>
-<script src="js/gfx.js"></script>
-<script src="js/world.js"></script>
-<script src="js/fighter.js"></script>
-<script src="js/build.js"></script>
-<script src="js/actor.js"></script>
-<script src="js/combat.js"></script>
-<script src="js/bot.js"></script>
-<script src="js/audio.js"></script>
-<script src="js/ui.js"></script>
-<script src="js/main.js"></script>
+<!-- change v at every release: browsers keep the old files for a while -->
+<script src="js/base.js?v=2"></script>
+<script src="js/gfx.js?v=2"></script>
+<script src="js/world.js?v=2"></script>
+<script src="js/fighter.js?v=2"></script>
+<script src="js/skins.js?v=2"></script>
+<script src="js/build.js?v=2"></script>
+<script src="js/actor.js?v=2"></script>
+<script src="js/combat.js?v=2"></script>
+<script src="js/bot.js?v=2"></script>
+<script src="js/audio.js?v=2"></script>
+<script src="js/ui.js?v=2"></script>
+<script src="js/main.js?v=2"></script>
 </body>
 </html>
